@@ -1,5 +1,6 @@
 import { invoke } from "@tauri-apps/api/core";
 
+/** A device reported by `adb devices -l`. */
 export type Device = {
   serial: string;
   state: string;
@@ -94,6 +95,7 @@ export type ApkInfo = {
   size_mb: number;
 };
 
+/** Typed wrappers around the Tauri commands exposed by the Rust backend. */
 export const api = {
   listDevices: () => invoke<Device[]>("list_devices"),
   deviceInfo: (serial: string) => invoke<DeviceInfo>("device_info", { serial }),
@@ -107,8 +109,8 @@ export const api = {
   setAnimation: (serial: string, scale: number) =>
     invoke<string>("set_animation", { serial, scale }),
   setRefresh: (serial: string, rate: number) => invoke<string>("set_refresh", { serial, rate }),
-  restrictBackground: (serial: string, pkg: string, restrict: boolean) =>
-    invoke<DebloatResult>("restrict_background", { serial, pkg, restrict }),
+  restrictBackground: (serial: string, packageName: string, restrict: boolean) =>
+    invoke<DebloatResult>("restrict_background", { serial, package: packageName, restrict }),
   userApps: (serial: string) => invoke<string[]>("user_apps", { serial }),
   analyzeCrash: (serial: string) => invoke<CrashReport[]>("analyze_crash", { serial }),
   inspectApk: (path: string) => invoke<ApkInfo>("inspect_apk", { path }),

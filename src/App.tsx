@@ -10,67 +10,92 @@ import {
   type DiagnosticReport,
 } from "./api";
 
-/* ----------------------------- styling ---------------------------------- */
-const tone: Record<string, string> = {
+/* ------------------------------------------------------------------ styles */
+
+const textTone: Record<string, string> = {
   ok: "text-emerald-300",
   warn: "text-amber-300",
   bad: "text-rose-300",
   danger: "text-rose-300",
   info: "text-sky-300",
 };
-const dot: Record<string, string> = {
+
+const dotTone: Record<string, string> = {
   ok: "bg-emerald-400",
   warn: "bg-amber-400",
   bad: "bg-rose-400",
   danger: "bg-rose-400",
   info: "bg-sky-400",
 };
-const btn =
-  "px-3 py-1.5 rounded-lg text-sm font-medium transition disabled:opacity-40 disabled:cursor-not-allowed";
-const btnPrimary = `${btn} bg-indigo-500 hover:bg-indigo-400 text-white`;
-const btnGhost = `${btn} bg-slate-800 hover:bg-slate-700 text-slate-200`;
-const card = "rounded-xl border border-slate-800 bg-slate-900/60 p-4";
 
-function Dot({ status }: { status: string }) {
-  return <span className={`inline-block w-2.5 h-2.5 rounded-full ${dot[status] ?? "bg-slate-500"}`} />;
+const btnBase =
+  "px-3 py-1.5 rounded-lg text-sm font-medium transition disabled:opacity-40 disabled:cursor-not-allowed";
+const btnPrimary = `${btnBase} bg-indigo-500 hover:bg-indigo-400 text-white`;
+const btnGhost = `${btnBase} bg-slate-800 hover:bg-slate-700 text-slate-200`;
+const cardClass = "rounded-xl border border-slate-800 bg-slate-900/60 p-4";
+
+/* --------------------------------------------------------------- primitives */
+
+function StatusDot({ status }: { status: string }) {
+  return <span className={`inline-block h-2.5 w-2.5 rounded-full ${dotTone[status] ?? "bg-slate-500"}`} />;
 }
 
-function Spinner({ text = "Bekerja…" }: { text?: string }) {
+function Spinner({ label = "Working…" }: { label?: string }) {
   return (
     <div className="flex items-center gap-2 text-sm text-slate-400">
-      <span className="w-3 h-3 rounded-full border-2 border-indigo-400 border-t-transparent animate-spin" />
-      {text}
+      <span className="h-3 w-3 animate-spin rounded-full border-2 border-indigo-400 border-t-transparent" />
+      {label}
     </div>
   );
 }
 
-function Err({ msg }: { msg: string }) {
-  if (!msg) return null;
+function ErrorBanner({ message }: { message: string }) {
+  if (!message) return null;
   return (
-    <div className="rounded-lg bg-rose-500/10 border border-rose-500/30 text-rose-300 text-sm p-3 whitespace-pre-wrap">
-      {msg}
+    <div className="whitespace-pre-wrap rounded-lg border border-rose-500/30 bg-rose-500/10 p-3 text-sm text-rose-300">
+      {message}
     </div>
   );
 }
 
-/* ------------------------------ Diagnose -------------------------------- */
+function Field({ label, value }: { label: string; value: string }) {
+  return (
+    <div>
+      <div className="text-xs text-slate-500">{label}</div>
+      <div className="break-all text-slate-200">{value || "—"}</div>
+    </div>
+  );
+}
+
+function StatCard({ label, value, tone }: { label: string; value: string; tone?: string }) {
+  return (
+    <div className={cardClass}>
+      <div className="text-xs text-slate-500">{label}</div>
+      <div className={`text-2xl font-semibold ${tone ? textTone[tone] : "text-slate-100"}`}>{value}</div>
+    </div>
+  );
+}
+
+/* ----------------------------------------------------------------- Diagnose */
+
 function DiagnoseTab({ serial }: { serial: string }) {
-  const [rep, setRep] = useState<DiagnosticReport | null>(null);
+  const [report, setReport] = useState<DiagnosticReport | null>(null);
   const [busy, setBusy] = useState(false);
-  const [err, setErr] = useState("");
+  const [error, setError] = useState("");
 
   async function run() {
     setBusy(true);
-    setErr("");
+    setError("");
     try {
-      setRep(await api.diagnose(serial));
+      setReport(await api.diagnose(serial));
     } catch (e) {
-      setErr(String(e));
+      setError(String(e));
     }
     setBusy(false);
   }
+
   useEffect(() => {
-    setRep(null);
+    setReport(null);
     void run();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [serial]);
@@ -79,41 +104,45 @@ function DiagnoseTab({ serial }: { serial: string }) {
     <div className="space-y-4">
       <div className="flex items-center gap-3">
         <button className={btnPrimary} onClick={run} disabled={busy}>
-          Jalankan Diagnosa
+          Run diagnostics
         </button>
         {busy && <Spinner />}
       </div>
-      <Err msg={err} />
-      {rep && (
+      <ErrorBanner message={error} />
+
+      {report && (
         <>
-          <div className={card}>
-            <h3 className="text-slate-400 text-xs uppercase tracking-wide mb-3">Perangkat</h3>
-            <div className="grid grid-cols-2 md:grid-cols-3 gap-3 text-sm">
-              <Field k="Model" v={rep.device.model} />
-              <Field k="Merek" v={rep.device.brand} />
-              <Field k="Chipset" v={rep.device.chipset} />
-              <Field k="Android" v={`${rep.device.android} (SDK ${rep.device.sdk})`} />
-              <Field k="Security patch" v={rep.device.security_patch} />
-              <Field k="Build" v={rep.device.build_display} />
-              <Field k="RAM" v={`${(rep.device.ram_total_kb / 1024 / 1024).toFixed(1)} GB`} />
-              <Field k="Uptime" v={rep.device.uptime} />
+          <div className={cardClass}>
+            <h3 className="mb-3 text-xs uppercase tracking-wide text-slate-400">Device</h3>
+            <div className="grid grid-cols-2 gap-3 text-sm md:grid-cols-3">
+              <Field label="Model" value={report.device.model} />
+              <Field label="Brand" value={report.device.brand} />
+              <Field label="Chipset" value={report.device.chipset} />
+              <Field label="Android" value={`${report.device.android} (SDK ${report.device.sdk})`} />
+              <Field label="Security patch" value={report.device.security_patch} />
+              <Field label="Build" value={report.device.build_display} />
+              <Field label="RAM" value={`${(report.device.ram_total_kb / 1024 / 1024).toFixed(1)} GB`} />
+              <Field label="Uptime" value={report.device.uptime} />
             </div>
           </div>
-          <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
-            {rep.sections.map((s) => (
-              <div key={s.title} className={card}>
-                <div className="flex items-center gap-2 mb-3">
-                  <Dot status={s.status} />
-                  <h3 className="font-semibold">{s.title}</h3>
+
+          <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
+            {report.sections.map((section) => (
+              <div key={section.title} className={cardClass}>
+                <div className="mb-3 flex items-center gap-2">
+                  <StatusDot status={section.status} />
+                  <h3 className="font-semibold">{section.title}</h3>
                 </div>
                 <div className="space-y-2">
-                  {s.metrics.map((m, i) => (
-                    <div key={i} className="flex items-start justify-between gap-3 text-sm">
+                  {section.metrics.map((metric, index) => (
+                    <div key={index} className="flex items-start justify-between gap-3 text-sm">
                       <div className="min-w-0">
-                        <div className="text-slate-300 truncate">{m.label}</div>
-                        {m.note && <div className="text-xs text-slate-500">{m.note}</div>}
+                        <div className="truncate text-slate-300">{metric.label}</div>
+                        {metric.note && <div className="text-xs text-slate-500">{metric.note}</div>}
                       </div>
-                      <div className={`text-right whitespace-nowrap ${tone[m.status] ?? ""}`}>{m.value}</div>
+                      <div className={`whitespace-nowrap text-right ${textTone[metric.status] ?? ""}`}>
+                        {metric.value}
+                      </div>
                     </div>
                   ))}
                 </div>
@@ -126,33 +155,26 @@ function DiagnoseTab({ serial }: { serial: string }) {
   );
 }
 
-function Field({ k, v }: { k: string; v: string }) {
-  return (
-    <div>
-      <div className="text-slate-500 text-xs">{k}</div>
-      <div className="text-slate-200 break-all">{v || "—"}</div>
-    </div>
-  );
-}
+/* -------------------------------------------------------------------- Audit */
 
-/* -------------------------------- Audit --------------------------------- */
 function AuditTab({ serial }: { serial: string }) {
-  const [rep, setRep] = useState<AuditReport | null>(null);
+  const [report, setReport] = useState<AuditReport | null>(null);
   const [busy, setBusy] = useState(false);
-  const [err, setErr] = useState("");
+  const [error, setError] = useState("");
 
   async function run() {
     setBusy(true);
-    setErr("");
+    setError("");
     try {
-      setRep(await api.securityAudit(serial));
+      setReport(await api.securityAudit(serial));
     } catch (e) {
-      setErr(String(e));
+      setError(String(e));
     }
     setBusy(false);
   }
+
   useEffect(() => {
-    setRep(null);
+    setReport(null);
     void run();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [serial]);
@@ -161,37 +183,48 @@ function AuditTab({ serial }: { serial: string }) {
     <div className="space-y-4">
       <div className="flex items-center gap-3">
         <button className={btnPrimary} onClick={run} disabled={busy}>
-          Jalankan Audit Keamanan
+          Run security audit
         </button>
         {busy && <Spinner />}
       </div>
-      <Err msg={err} />
-      {rep && (
+      <ErrorBanner message={error} />
+
+      {report && (
         <>
-          <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
-            <Stat label="Aplikasi pihak ke-3" value={String(rep.app_count)} />
-            <Stat label="Sideload" value={String(rep.sideloaded.length)} tone={rep.sideloaded.length ? "warn" : "ok"} />
-            <Stat label="Overlay" value={String(rep.overlays.length)} />
-            <Stat label="Device admin" value={String(rep.admins.length)} tone={rep.admins.length ? "warn" : "ok"} />
+          <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
+            <StatCard label="Third-party apps" value={String(report.app_count)} />
+            <StatCard
+              label="Sideloaded"
+              value={String(report.sideloaded.length)}
+              tone={report.sideloaded.length ? "warn" : "ok"}
+            />
+            <StatCard label="Overlays" value={String(report.overlays.length)} />
+            <StatCard
+              label="Device admins"
+              value={String(report.admins.length)}
+              tone={report.admins.length ? "warn" : "ok"}
+            />
           </div>
+
           <div className="space-y-2">
-            {rep.findings.map((f, i) => (
-              <div key={i} className={`${card} flex gap-3`}>
-                <Dot status={f.severity} />
+            {report.findings.map((finding, index) => (
+              <div key={index} className={`${cardClass} flex gap-3`}>
+                <StatusDot status={finding.severity} />
                 <div>
-                  <div className={`font-medium ${tone[f.severity] ?? ""}`}>{f.title}</div>
-                  <div className="text-sm text-slate-300 whitespace-pre-wrap">{f.detail}</div>
+                  <div className={`font-medium ${textTone[finding.severity] ?? ""}`}>{finding.title}</div>
+                  <div className="whitespace-pre-wrap text-sm text-slate-300">{finding.detail}</div>
                 </div>
               </div>
             ))}
           </div>
-          {rep.sideloaded.length > 0 && (
-            <div className={card}>
-              <h3 className="text-slate-400 text-xs uppercase tracking-wide mb-2">Aplikasi Sideload</h3>
+
+          {report.sideloaded.length > 0 && (
+            <div className={cardClass}>
+              <h3 className="mb-2 text-xs uppercase tracking-wide text-slate-400">Sideloaded apps</h3>
               <div className="flex flex-wrap gap-2">
-                {rep.sideloaded.map((a) => (
-                  <span key={a.package} className="text-xs bg-slate-800 rounded px-2 py-1 text-slate-300">
-                    {a.package}
+                {report.sideloaded.map((app) => (
+                  <span key={app.package} className="rounded bg-slate-800 px-2 py-1 text-xs text-slate-300">
+                    {app.package}
                   </span>
                 ))}
               </div>
@@ -203,147 +236,141 @@ function AuditTab({ serial }: { serial: string }) {
   );
 }
 
-function Stat({ label, value, tone: t }: { label: string; value: string; tone?: string }) {
-  return (
-    <div className={card}>
-      <div className="text-slate-500 text-xs">{label}</div>
-      <div className={`text-2xl font-semibold ${t ? tone[t] : "text-slate-100"}`}>{value}</div>
-    </div>
-  );
-}
+/* ------------------------------------------------------------------ Debloat */
 
-/* ------------------------------- Debloat -------------------------------- */
 function DebloatTab({ serial }: { serial: string }) {
   const [items, setItems] = useState<BloatStatus[]>([]);
-  const [sel, setSel] = useState<Set<string>>(new Set());
+  const [selected, setSelected] = useState<Set<string>>(new Set());
   const [busy, setBusy] = useState(false);
   const [results, setResults] = useState<DebloatResult[]>([]);
-  const [err, setErr] = useState("");
+  const [error, setError] = useState("");
 
   async function load() {
     try {
       setItems(await api.debloatCatalog(serial));
     } catch (e) {
-      setErr(String(e));
+      setError(String(e));
     }
   }
+
   useEffect(() => {
-    setSel(new Set());
+    setSelected(new Set());
     setResults([]);
     void load();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [serial]);
 
   const grouped = useMemo(() => {
-    const m = new Map<string, BloatStatus[]>();
-    for (const it of items) {
-      if (!m.has(it.category)) m.set(it.category, []);
-      m.get(it.category)!.push(it);
+    const map = new Map<string, BloatStatus[]>();
+    for (const item of items) {
+      if (!map.has(item.category)) map.set(item.category, []);
+      map.get(item.category)!.push(item);
     }
-    return Array.from(m.entries());
+    return Array.from(map.entries());
   }, [items]);
 
-  const toggle = (p: string) =>
-    setSel((s) => {
-      const n = new Set(s);
-      n.has(p) ? n.delete(p) : n.add(p);
-      return n;
+  const toggle = (pkg: string) =>
+    setSelected((current) => {
+      const next = new Set(current);
+      next.has(pkg) ? next.delete(pkg) : next.add(pkg);
+      return next;
     });
 
   async function apply() {
     setBusy(true);
-    setErr("");
+    setError("");
     try {
-      setResults(await api.debloatApply(serial, Array.from(sel)));
-      setSel(new Set());
+      setResults(await api.debloatApply(serial, Array.from(selected)));
+      setSelected(new Set());
       await load();
     } catch (e) {
-      setErr(String(e));
+      setError(String(e));
     }
     setBusy(false);
   }
+
   async function restore() {
     setBusy(true);
-    setErr("");
+    setError("");
     try {
-      setResults(await api.debloatRestore(serial, Array.from(sel)));
-      setSel(new Set());
+      setResults(await api.debloatRestore(serial, Array.from(selected)));
+      setSelected(new Set());
       await load();
     } catch (e) {
-      setErr(String(e));
+      setError(String(e));
     }
     setBusy(false);
   }
+
   const selectActive = () =>
-    setSel(new Set(items.filter((i) => i.installed && !i.disabled).map((i) => i.package)));
+    setSelected(new Set(items.filter((i) => i.installed && !i.disabled).map((i) => i.package)));
   const selectDisabled = () =>
-    setSel(new Set(items.filter((i) => i.disabled).map((i) => i.package)));
+    setSelected(new Set(items.filter((i) => i.disabled).map((i) => i.package)));
 
   return (
     <div className="space-y-4">
       <div className="flex flex-wrap items-center gap-2">
-        <button className={btnPrimary} onClick={apply} disabled={busy || sel.size === 0}>
-          Sikat terpilih ({sel.size})
+        <button className={btnPrimary} onClick={apply} disabled={busy || selected.size === 0}>
+          Clean selected ({selected.size})
         </button>
-        <button className={btnGhost} onClick={restore} disabled={busy || sel.size === 0}>
-          Hidupkan lagi terpilih
+        <button className={btnGhost} onClick={restore} disabled={busy || selected.size === 0}>
+          Restore selected
         </button>
         <button className={btnGhost} onClick={selectActive}>
-          Pilih semua yang aktif
+          Select all active
         </button>
         <button className={btnGhost} onClick={selectDisabled}>
-          Pilih yang sudah mati
+          Select disabled
         </button>
         {busy && <Spinner />}
       </div>
-      <Err msg={err} />
+      <ErrorBanner message={error} />
+
       {results.length > 0 && (
-        <div className={card}>
-          <h3 className="text-slate-400 text-xs uppercase tracking-wide mb-2">Hasil terakhir</h3>
-          <div className="space-y-1 text-sm font-mono">
-            {results.map((r) => (
-              <div key={r.package} className={r.ok ? "text-emerald-300" : "text-rose-300"}>
-                {r.ok ? "✓" : "✗"} {r.package} — {r.message}
+        <div className={cardClass}>
+          <h3 className="mb-2 text-xs uppercase tracking-wide text-slate-400">Last run</h3>
+          <div className="space-y-1 font-mono text-sm">
+            {results.map((result) => (
+              <div key={result.package} className={result.ok ? "text-emerald-300" : "text-rose-300"}>
+                {result.ok ? "✓" : "✗"} {result.package} — {result.message}
               </div>
             ))}
           </div>
         </div>
       )}
+
       <div className="space-y-4">
-        {grouped.map(([cat, list]) => (
-          <div key={cat} className={card}>
-            <h3 className="font-semibold mb-2">{cat}</h3>
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-1">
-              {list.map((it) => {
-                const dim = !it.installed;
-                return (
-                  <label
-                    key={it.package}
-                    className={`flex items-center gap-3 text-sm rounded px-2 py-1.5 cursor-pointer hover:bg-slate-800/60 ${
-                      dim ? "opacity-40" : ""
-                    }`}
-                  >
-                    <input
-                      type="checkbox"
-                      className="accent-indigo-500"
-                      checked={sel.has(it.package)}
-                      onChange={() => toggle(it.package)}
-                      disabled={!it.installed}
-                    />
-                    <span className="flex-1 min-w-0">
-                      <span className="text-slate-200">{it.label}</span>
-                      <span className="text-slate-500 text-xs ml-2">{it.package}</span>
-                    </span>
-                    {!it.installed ? (
-                      <span className="text-xs text-slate-600">n/a</span>
-                    ) : it.disabled ? (
-                      <span className="text-xs text-rose-300/80">MATI</span>
-                    ) : (
-                      <span className="text-xs text-emerald-300/80">aktif</span>
-                    )}
-                  </label>
-                );
-              })}
+        {grouped.map(([category, list]) => (
+          <div key={category} className={cardClass}>
+            <h3 className="mb-2 font-semibold">{category}</h3>
+            <div className="grid grid-cols-1 gap-1 md:grid-cols-2">
+              {list.map((item) => (
+                <label
+                  key={item.package}
+                  className={`flex cursor-pointer items-center gap-3 rounded px-2 py-1.5 text-sm hover:bg-slate-800/60 ${
+                    item.installed ? "" : "opacity-40"
+                  }`}
+                >
+                  <input
+                    type="checkbox"
+                    className="accent-indigo-500"
+                    checked={selected.has(item.package)}
+                    onChange={() => toggle(item.package)}
+                    disabled={!item.installed}
+                  />
+                  <span className="min-w-0 flex-1">
+                    <span className="text-slate-200">{item.label}</span>
+                    <span className="ml-2 text-xs text-slate-500">{item.package}</span>
+                  </span>
+                  {!item.installed ? (
+                    <span className="text-xs text-slate-600">n/a</span>
+                  ) : item.disabled ? (
+                    <span className="text-xs text-rose-300/80">disabled</span>
+                  ) : (
+                    <span className="text-xs text-emerald-300/80">active</span>
+                  )}
+                </label>
+              ))}
             </div>
           </div>
         ))}
@@ -352,102 +379,109 @@ function DebloatTab({ serial }: { serial: string }) {
   );
 }
 
-/* --------------------------------- Tune --------------------------------- */
+/* --------------------------------------------------------------------- Tune */
+
 function TuneTab({ serial }: { serial: string }) {
   const [apps, setApps] = useState<string[]>([]);
   const [pkg, setPkg] = useState("");
   const [log, setLog] = useState<string[]>([]);
-  const [err, setErr] = useState("");
+  const [error, setError] = useState("");
 
   useEffect(() => {
     (async () => {
       try {
         setApps(await api.userApps(serial));
       } catch (e) {
-        setErr(String(e));
+        setError(String(e));
       }
     })();
   }, [serial]);
 
-  const push = (s: string) => setLog((l) => [s, ...l].slice(0, 30));
+  const push = (entry: string) => setLog((entries) => [entry, ...entries].slice(0, 30));
 
-  async function anim(scale: number) {
+  async function setAnimation(scale: number) {
     try {
       push(await api.setAnimation(serial, scale));
     } catch (e) {
-      setErr(String(e));
+      setError(String(e));
     }
   }
-  async function refresh(rate: number) {
+
+  async function setRefresh(rate: number) {
     try {
       push(await api.setRefresh(serial, rate));
     } catch (e) {
-      setErr(String(e));
+      setError(String(e));
     }
   }
-  async function restrict(restrict: boolean) {
+
+  async function setBackground(restrict: boolean) {
     if (!pkg) return;
     try {
-      const r = await api.restrictBackground(serial, pkg, restrict);
-      push(`${r.ok ? "✓" : "✗"} ${r.package}: ${r.message}`);
+      const result = await api.restrictBackground(serial, pkg, restrict);
+      push(`${result.ok ? "✓" : "✗"} ${result.package}: ${result.message}`);
     } catch (e) {
-      setErr(String(e));
+      setError(String(e));
     }
   }
 
   return (
     <div className="space-y-4">
-      <Err msg={err} />
-      <div className={card}>
-        <h3 className="font-semibold mb-3">Skala Animasi</h3>
+      <ErrorBanner message={error} />
+
+      <div className={cardClass}>
+        <h3 className="mb-3 font-semibold">Animation scale</h3>
         <div className="flex gap-2">
-          <button className={btnGhost} onClick={() => anim(0.5)}>
-            0.5x (ngebut)
+          <button className={btnGhost} onClick={() => setAnimation(0.5)}>
+            0.5x (snappy)
           </button>
-          <button className={btnGhost} onClick={() => anim(1.0)}>
-            1.0x (normal)
+          <button className={btnGhost} onClick={() => setAnimation(1.0)}>
+            1.0x (default)
           </button>
         </div>
       </div>
-      <div className={card}>
-        <h3 className="font-semibold mb-3">Refresh Rate</h3>
+
+      <div className={cardClass}>
+        <h3 className="mb-3 font-semibold">Refresh rate</h3>
         <div className="flex gap-2">
-          {[60, 90, 120].map((r) => (
-            <button key={r} className={btnGhost} onClick={() => refresh(r)}>
-              {r} Hz
+          {[60, 90, 120].map((rate) => (
+            <button key={rate} className={btnGhost} onClick={() => setRefresh(rate)}>
+              {rate} Hz
             </button>
           ))}
         </div>
       </div>
-      <div className={card}>
-        <h3 className="font-semibold mb-3">Batasi Background App</h3>
+
+      <div className={cardClass}>
+        <h3 className="mb-3 font-semibold">Restrict background app</h3>
         <div className="flex flex-wrap items-center gap-2">
           <select
-            className="bg-slate-800 rounded-lg px-3 py-2 text-sm min-w-[260px]"
+            className="min-w-[260px] rounded-lg bg-slate-800 px-3 py-2 text-sm"
             value={pkg}
             onChange={(e) => setPkg(e.target.value)}
           >
-            <option value="">— pilih app —</option>
-            {apps.map((a) => (
-              <option key={a} value={a}>
-                {a}
+            <option value="">— select an app —</option>
+            {apps.map((app) => (
+              <option key={app} value={app}>
+                {app}
               </option>
             ))}
           </select>
-          <button className={btnPrimary} onClick={() => restrict(true)} disabled={!pkg}>
-            Batasi
+          <button className={btnPrimary} onClick={() => setBackground(true)} disabled={!pkg}>
+            Restrict
           </button>
-          <button className={btnGhost} onClick={() => restrict(false)} disabled={!pkg}>
+          <button className={btnGhost} onClick={() => setBackground(false)} disabled={!pkg}>
             Normal
           </button>
         </div>
       </div>
+
       {log.length > 0 && (
-        <div className={card}>
-          <h3 className="text-slate-400 text-xs uppercase tracking-wide mb-2">Log</h3>
-          <div className="space-y-1 text-sm font-mono text-slate-300">
-            {log.map((l, i) => (
-              <div key={i}>{l}</div>
+        <div className={cardClass}>
+          <h3 className="mb-2 text-xs uppercase tracking-wide text-slate-400">Log</h3>
+          <div className="space-y-1 font-mono text-sm text-slate-300">
+            {log.map((entry, index) => (
+              <div key={index}>{entry}</div>
             ))}
           </div>
         </div>
@@ -456,24 +490,26 @@ function TuneTab({ serial }: { serial: string }) {
   );
 }
 
-/* --------------------------------- Crash -------------------------------- */
+/* -------------------------------------------------------------------- Crash */
+
 function CrashTab({ serial }: { serial: string }) {
-  const [items, setItems] = useState<CrashReport[]>([]);
+  const [reports, setReports] = useState<CrashReport[]>([]);
   const [busy, setBusy] = useState(false);
-  const [err, setErr] = useState("");
+  const [error, setError] = useState("");
 
   async function run() {
     setBusy(true);
-    setErr("");
+    setError("");
     try {
-      setItems(await api.analyzeCrash(serial));
+      setReports(await api.analyzeCrash(serial));
     } catch (e) {
-      setErr(String(e));
+      setError(String(e));
     }
     setBusy(false);
   }
+
   useEffect(() => {
-    setItems([]);
+    setReports([]);
     void run();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [serial]);
@@ -482,25 +518,39 @@ function CrashTab({ serial }: { serial: string }) {
     <div className="space-y-4">
       <div className="flex items-center gap-3">
         <button className={btnPrimary} onClick={run} disabled={busy}>
-          Analisa Crash
+          Analyze crashes
         </button>
         {busy && <Spinner />}
       </div>
-      <Err msg={err} />
-      {!busy && items.length === 0 && <div className="text-slate-500 text-sm">Tidak ada crash terdeteksi.</div>}
+      <ErrorBanner message={error} />
+
+      {!busy && reports.length === 0 && (
+        <div className="text-sm text-slate-500">No crashes detected.</div>
+      )}
+
       <div className="space-y-3">
-        {items.map((c, i) => (
-          <div key={i} className={card}>
+        {reports.map((report, index) => (
+          <div key={index} className={cardClass}>
             <div className="flex items-center justify-between gap-2">
-              <div className="font-semibold text-rose-300">{c.process || "(proses tidak diketahui)"}</div>
-              <div className="text-xs text-slate-500">{c.time}</div>
+              <div className="font-semibold text-rose-300">
+                {report.process || "(unknown process)"}
+              </div>
+              <div className="text-xs text-slate-500">{report.time}</div>
             </div>
-            <div className="text-sm text-amber-200 mt-1 break-all">{c.exception || "(tanpa pesan)"}</div>
-            {c.cause && <div className="text-sm text-rose-200 mt-1 break-all">Penyebab: {c.cause}</div>}
-            {c.stack.length > 0 && (
+            <div className="mt-1 break-all text-sm text-amber-200">
+              {report.exception || "(no message)"}
+            </div>
+            {report.cause && (
+              <div className="mt-1 break-all text-sm text-rose-200">Caused by: {report.cause}</div>
+            )}
+            {report.stack.length > 0 && (
               <details className="mt-2">
-                <summary className="text-xs text-slate-400 cursor-pointer">Stack trace ({c.stack.length})</summary>
-                <pre className="text-xs text-slate-400 mt-1 overflow-auto whitespace-pre-wrap">{c.stack.join("\n")}</pre>
+                <summary className="cursor-pointer text-xs text-slate-400">
+                  Stack trace ({report.stack.length})
+                </summary>
+                <pre className="mt-1 overflow-auto whitespace-pre-wrap text-xs text-slate-400">
+                  {report.stack.join("\n")}
+                </pre>
               </details>
             )}
           </div>
@@ -510,21 +560,22 @@ function CrashTab({ serial }: { serial: string }) {
   );
 }
 
-/* ---------------------------------- APK --------------------------------- */
+/* ---------------------------------------------------------------------- APK */
+
 function ApkTab() {
   const [path, setPath] = useState("");
   const [info, setInfo] = useState<ApkInfo | null>(null);
   const [busy, setBusy] = useState(false);
-  const [err, setErr] = useState("");
+  const [error, setError] = useState("");
 
   async function run() {
     setBusy(true);
-    setErr("");
+    setError("");
     setInfo(null);
     try {
       setInfo(await api.inspectApk(path.trim()));
     } catch (e) {
-      setErr(String(e));
+      setError(String(e));
     }
     setBusy(false);
   }
@@ -533,46 +584,48 @@ function ApkTab() {
     <div className="space-y-4">
       <div className="flex flex-wrap gap-2">
         <input
-          className="flex-1 min-w-[300px] bg-slate-800 rounded-lg px-3 py-2 text-sm"
-          placeholder="/path/ke/app.apk"
+          className="min-w-[300px] flex-1 rounded-lg bg-slate-800 px-3 py-2 text-sm"
+          placeholder="/path/to/app.apk"
           value={path}
           onChange={(e) => setPath(e.target.value)}
         />
         <button className={btnPrimary} onClick={run} disabled={busy || !path.trim()}>
-          Inspeksi
+          Inspect
         </button>
         {busy && <Spinner />}
       </div>
-      <Err msg={err} />
+      <ErrorBanner message={error} />
+
       {info && (
-        <div className={`${card} space-y-2 text-sm`}>
-          <Field k="Package" v={info.package} />
-          <Field k="Nama" v={info.label} />
-          <Field k="Versi" v={info.version} />
-          <Field k="minSdk / targetSdk" v={`${info.min_sdk} / ${info.target_sdk}`} />
-          <Field k="Ukuran" v={`${info.size_mb.toFixed(1)} MB`} />
-          <Field k="Signer" v={info.signer || "tidak terbaca"} />
+        <div className={`${cardClass} space-y-2 text-sm`}>
+          <Field label="Package" value={info.package} />
+          <Field label="Label" value={info.label} />
+          <Field label="Version" value={info.version} />
+          <Field label="minSdk / targetSdk" value={`${info.min_sdk} / ${info.target_sdk}`} />
+          <Field label="Size" value={`${info.size_mb.toFixed(1)} MB`} />
+          <Field label="Signer" value={info.signer || "unavailable"} />
         </div>
       )}
     </div>
   );
 }
 
-/* -------------------------------- Console ------------------------------- */
+/* ------------------------------------------------------------------ Console */
+
 function ConsoleTab({ serial }: { serial: string }) {
   const [cmd, setCmd] = useState("dumpsys battery");
-  const [out, setOut] = useState("");
+  const [output, setOutput] = useState("");
   const [busy, setBusy] = useState(false);
-  const [err, setErr] = useState("");
+  const [error, setError] = useState("");
 
   async function run() {
     setBusy(true);
-    setErr("");
+    setError("");
     try {
-      setOut(await api.adbShell(serial, cmd));
+      setOutput(await api.adbShell(serial, cmd));
     } catch (e) {
-      setErr(String(e));
-      setOut("");
+      setError(String(e));
+      setOutput("");
     }
     setBusy(false);
   }
@@ -581,30 +634,31 @@ function ConsoleTab({ serial }: { serial: string }) {
     <div className="space-y-3">
       <div className="flex flex-wrap gap-2">
         <input
-          className="flex-1 min-w-[300px] bg-slate-800 rounded-lg px-3 py-2 text-sm font-mono"
+          className="min-w-[300px] flex-1 rounded-lg bg-slate-800 px-3 py-2 font-mono text-sm"
           value={cmd}
           onChange={(e) => setCmd(e.target.value)}
           onKeyDown={(e) => e.key === "Enter" && run()}
         />
         <button className={btnPrimary} onClick={run} disabled={busy}>
-          Jalankan
+          Run
         </button>
         {busy && <Spinner />}
       </div>
-      <Err msg={err} />
-      <pre className="text-xs bg-slate-900 border border-slate-800 rounded-lg p-3 overflow-auto max-h-[60vh] whitespace-pre-wrap text-slate-300">
-        {out || "(output kosong)"}
+      <ErrorBanner message={error} />
+      <pre className="max-h-[60vh] overflow-auto whitespace-pre-wrap rounded-lg border border-slate-800 bg-slate-900 p-3 text-xs text-slate-300">
+        {output || "(no output)"}
       </pre>
     </div>
   );
 }
 
-/* --------------------------------- App ---------------------------------- */
+/* ---------------------------------------------------------------------- App */
+
 const TABS = [
-  { id: "diagnose", label: "Diagnosa" },
+  { id: "diagnose", label: "Diagnose" },
   { id: "audit", label: "Audit" },
   { id: "debloat", label: "Debloat" },
-  { id: "tune", label: "Tuning" },
+  { id: "tune", label: "Tune" },
   { id: "crash", label: "Crash" },
   { id: "apk", label: "APK" },
   { id: "console", label: "Console" },
@@ -615,20 +669,20 @@ export default function App() {
   const [devices, setDevices] = useState<Device[]>([]);
   const [serial, setSerial] = useState("");
   const [tab, setTab] = useState<TabId>("diagnose");
-  const [err, setErr] = useState("");
+  const [error, setError] = useState("");
 
   async function refreshDevices() {
-    setErr("");
+    setError("");
     try {
-      const d = await api.listDevices();
-      setDevices(d);
-      const ready = d.find((x) => x.state === "device");
+      const list = await api.listDevices();
+      setDevices(list);
+      const ready = list.find((device) => device.state === "device");
       if (!serial && ready) setSerial(ready.serial);
-      if (serial && !d.some((x) => x.serial === serial && x.state === "device")) {
+      if (serial && !list.some((device) => device.serial === serial && device.state === "device")) {
         setSerial(ready ? ready.serial : "");
       }
     } catch (e) {
-      setErr(String(e));
+      setError(String(e));
     }
   }
 
@@ -637,33 +691,39 @@ export default function App() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  const current = devices.find((d) => d.serial === serial);
+  const current = devices.find((device) => device.serial === serial);
   const online = current?.state === "device";
 
   return (
-    <div className="h-full flex flex-col">
-      <header className="border-b border-slate-800 bg-slate-950/80 px-5 py-3 flex flex-wrap items-center gap-3">
+    <div className="flex h-full flex-col">
+      <header className="flex flex-wrap items-center gap-3 border-b border-slate-800 bg-slate-950/80 px-5 py-3">
         <div className="flex items-center gap-2">
           <span className="text-xl">🤖</span>
           <div>
             <div className="font-bold leading-tight">OprekHP</div>
-            <div className="text-[11px] text-slate-500 leading-tight">Android Tune-Up & Troubleshooting</div>
+            <div className="text-[11px] leading-tight text-slate-500">
+              Android Tune-Up &amp; Troubleshooting
+            </div>
           </div>
         </div>
 
-        <div className="flex items-center gap-2 ml-auto">
-          <span className={`text-xs px-2 py-1 rounded ${online ? "bg-emerald-500/15 text-emerald-300" : "bg-slate-800 text-slate-400"}`}>
-            {online ? "● terhubung" : "○ tidak ada perangkat"}
+        <div className="ml-auto flex items-center gap-2">
+          <span
+            className={`rounded px-2 py-1 text-xs ${
+              online ? "bg-emerald-500/15 text-emerald-300" : "bg-slate-800 text-slate-400"
+            }`}
+          >
+            {online ? "● connected" : "○ no device"}
           </span>
           <select
-            className="bg-slate-800 rounded-lg px-3 py-1.5 text-sm min-w-[220px]"
+            className="min-w-[220px] rounded-lg bg-slate-800 px-3 py-1.5 text-sm"
             value={serial}
             onChange={(e) => setSerial(e.target.value)}
           >
-            <option value="">— pilih perangkat —</option>
-            {devices.map((d) => (
-              <option key={d.serial} value={d.serial}>
-                {d.model || d.serial} {d.state !== "device" ? `(${d.state})` : ""}
+            <option value="">— select a device —</option>
+            {devices.map((device) => (
+              <option key={device.serial} value={device.serial}>
+                {device.model || device.serial} {device.state !== "device" ? `(${device.state})` : ""}
               </option>
             ))}
           </select>
@@ -673,33 +733,35 @@ export default function App() {
         </div>
       </header>
 
-      <nav className="flex gap-1 px-4 pt-3 border-b border-slate-800 bg-slate-950/40 flex-wrap">
-        {TABS.map((t) => (
+      <nav className="flex flex-wrap gap-1 border-b border-slate-800 bg-slate-950/40 px-4 pt-3">
+        {TABS.map((entry) => (
           <button
-            key={t.id}
-            onClick={() => setTab(t.id)}
-            className={`px-3 py-1.5 text-sm rounded-t-lg ${
-              tab === t.id ? "bg-slate-900 text-white border-x border-t border-slate-800" : "text-slate-400 hover:text-slate-200"
+            key={entry.id}
+            onClick={() => setTab(entry.id)}
+            className={`rounded-t-lg px-3 py-1.5 text-sm ${
+              tab === entry.id
+                ? "border-x border-t border-slate-800 bg-slate-900 text-white"
+                : "text-slate-400 hover:text-slate-200"
             }`}
           >
-            {t.label}
+            {entry.label}
           </button>
         ))}
       </nav>
 
       <main className="flex-1 overflow-auto p-5">
-        <Err msg={err} />
+        <ErrorBanner message={error} />
         {!online ? (
-          <div className="text-slate-400 text-sm space-y-2">
-            <p className="text-slate-200 font-medium">Belum ada HP yang terhubung.</p>
-            <ol className="list-decimal ml-5 space-y-1">
-              <li>Nyalakan <b>USB debugging</b> di HP (Opsi Developer).</li>
-              <li>Colok kabel USB data ke laptop.</li>
-              <li>Terima popup “Allow USB debugging”.</li>
-              <li>Tekan tombol ⟳ di kanan atas.</li>
+          <div className="space-y-2 text-sm text-slate-400">
+            <p className="font-medium text-slate-200">No device connected.</p>
+            <ol className="ml-5 list-decimal space-y-1">
+              <li>Enable <b>USB debugging</b> on the phone (Developer options).</li>
+              <li>Connect the phone with a USB data cable.</li>
+              <li>Accept the “Allow USB debugging” prompt.</li>
+              <li>Press the ⟳ button at the top right.</li>
             </ol>
-            <p className="text-slate-500 text-xs mt-3">
-              Pastikan `adb` terpasang di sistem (Android platform-tools).
+            <p className="mt-3 text-xs text-slate-500">
+              Make sure <code>adb</code> (Android platform-tools) is installed and on your PATH.
             </p>
           </div>
         ) : (
@@ -715,9 +777,9 @@ export default function App() {
         )}
       </main>
 
-      <footer className="border-t border-slate-800 px-5 py-2 text-[11px] text-slate-600 flex justify-between">
+      <footer className="flex justify-between border-t border-slate-800 px-5 py-2 text-[11px] text-slate-600">
         <span>OprekHP v0.1.0 — Rust + Tauri v2</span>
-        <span>Semua aksi reversible. Gunakan dengan tanggung jawab sendiri.</span>
+        <span>All actions are reversible. Use at your own risk.</span>
       </footer>
     </div>
   );

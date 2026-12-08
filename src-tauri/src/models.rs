@@ -1,6 +1,6 @@
 use serde::{Deserialize, Serialize};
 
-/// Perangkat yang terdeteksi oleh `adb devices -l`.
+/// A device detected by `adb devices -l`.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Device {
     pub serial: String,
@@ -11,7 +11,7 @@ pub struct Device {
     pub transport_id: Option<String>,
 }
 
-/// Ringkasan info perangkat.
+/// Summary of the connected device.
 #[derive(Debug, Clone, Serialize, Deserialize, Default)]
 pub struct DeviceInfo {
     pub model: String,
@@ -28,21 +28,21 @@ pub struct DeviceInfo {
     pub ram_total_kb: u64,
 }
 
-/// Satu metrik pada laporan diagnosa.
+/// A single metric within a diagnostic section.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Metric {
     pub label: String,
     pub value: String,
-    /// ok | warn | bad | info
+    /// One of: `ok`, `warn`, `bad`, `info`.
     pub status: String,
     pub note: Option<String>,
 }
 
-/// Satu seksi pada laporan diagnosa.
+/// A section of the diagnostic report.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Section {
     pub title: String,
-    /// ok | warn | bad | info
+    /// One of: `ok`, `warn`, `bad`, `info`.
     pub status: String,
     pub metrics: Vec<Metric>,
 }
@@ -53,16 +53,17 @@ pub struct DiagnosticReport {
     pub sections: Vec<Section>,
 }
 
-/// Entri aplikasi (untuk audit).
+/// An installed application entry (used by the security audit).
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct AppEntry {
     pub package: String,
     pub installer: Option<String>,
 }
 
+/// A single finding produced by the security audit.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct AuditFinding {
-    /// info | warn | danger
+    /// One of: `info`, `warn`, `danger`.
     pub severity: String,
     pub title: String,
     pub detail: String,
@@ -80,7 +81,7 @@ pub struct AuditReport {
     pub vpn: String,
 }
 
-/// Item katalog bloatware.
+/// An entry in the curated debloat catalog.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct BloatItem {
     pub package: String,
@@ -89,6 +90,7 @@ pub struct BloatItem {
     pub vendor: String,
 }
 
+/// The outcome of a single debloat/restore operation.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct DebloatResult {
     pub package: String,
@@ -96,7 +98,7 @@ pub struct DebloatResult {
     pub message: String,
 }
 
-/// Hasil analisa crash dari logcat.
+/// A crash parsed from the logcat crash buffer.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct CrashReport {
     pub time: String,
@@ -106,7 +108,7 @@ pub struct CrashReport {
     pub stack: Vec<String>,
 }
 
-/// Info APK hasil inspeksi.
+/// Metadata extracted from an APK file.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct ApkInfo {
     pub package: String,

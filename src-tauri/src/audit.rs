@@ -1,63 +1,80 @@
-use crate::adb;
-use crate::models::*;
 use regex::Regex;
 
-pub fn audit(serial: &str) -> Result<AuditReport, String> {
-    // --- Aplikasi pihak ke-3 + installer ---
-    let raw = adb::shell(serial, "pm list packages -i -3").unwrap_or_default();
-    let mut sideloaded: Vec<AppEntry> = Vec::new();
+use crate::adb;
+use crate::models::{AppEntry, AuditFinding, AuditReport};
+
+/// Parse `pm list packages -i -3` output into app entries.
+///
+/// Each line looks like `package:<id> installer=<installer>`; the installer
+/// may be absent or `null` for sideloaded apps.
+fn parse_apps(raw: &str) -> (usize, Vec<AppEntry>) {
     let mut count = 0usize;
+    let mut sideloaded = Vec::new();
+
     for line in raw.lines() {
         let line = line.trim();
-        if let Some(rest) = line.strip_prefix("package:") {
-            count += 1;
-            let mut pkg = rest.to_string();
-            let mut installer: Option<String> = None;
-            if let Some(idx) = rest.find(" installer=") {
-                pkg = rest[..idx].to_string();
-                let inst = rest[idx + " installer=".len()..].trim().to_string();
-                installer = Some(inst);
-            }
-            let is_sideload = match installer.as_deref() {
-                Some(i) => i.is_empty() || i == "null",
-                None => true,
-            };
-            if is_sideload {
-                sideloaded.push(AppEntry { package: pkg, installer });
-            }
+        let Some(rest) = line.strip_prefix("package:") else {
+            continue;
+        };
+        count += 1;
+
+        let mut package = rest.to_string();
+        let mut installer: Option<String> = None;
+
+        if let Some(idx) = rest.find(" installer=") {
+            package = rest[..idx].to_string();
+            installer = Some(rest[idx + " installer=".len()..].trim().to_string());
+        }
+
+        let is_sideloaded = match installer.as_deref() {
+            Some(value) => value.is_empty() || value == "null",
+            None => true,
+        };
+
+        if is_sideloaded {
+            sideloaded.push(AppEntry { package, installer });
         }
     }
-    sideloaded.sort_by(|a, b| a.package.cmp(&b.package));
 
-    // --- Accessibility service ---
+    sideloaded.sort_by(|a, b| a.package.cmp(&b.package));
+    (count, sideloaded)
+}
+
+/// Extract component package names from a `dumpsys device_policy` dump.
+fn parse_admins(raw: &str) -> Vec<String> {
+    let re = Regex::new(r"([a-zA-Z][a-zA-Z0-9_]*\.[a-zA-Z0-9_.]+)/[A-Za-z0-9_.$]+").unwrap();
+    let mut admins = Vec::new();
+
+    for line in raw.lines() {
+        if line.contains("Admin") || line.contains("admin") || line.contains("ComponentInfo") {
+            admins.extend(re.captures_iter(line).map(|cap| cap[1].to_string()));
+        }
+    }
+
+    admins.sort();
+    admins.dedup();
+    admins
+}
+
+/// Run the security audit for a device.
+pub fn audit(serial: &str) -> Result<AuditReport, String> {
+    let (app_count, sideloaded) =
+        parse_apps(&adb::shell(serial, "pm list packages -i -3").unwrap_or_default());
+
     let accessibility = adb::shell(serial, "settings get secure enabled_accessibility_services")
         .unwrap_or_default()
         .trim()
         .to_string();
 
-    // --- Overlay (SYSTEM_ALERT_WINDOW) ---
-    let ov = adb::shell(serial, "cmd appops query-op SYSTEM_ALERT_WINDOW allow").unwrap_or_default();
-    let overlays: Vec<String> = ov
+    let overlays: Vec<String> = adb::shell(serial, "cmd appops query-op SYSTEM_ALERT_WINDOW allow")
+        .unwrap_or_default()
         .lines()
-        .map(|s| s.trim().to_string())
-        .filter(|s| !s.is_empty())
+        .map(|line| line.trim().to_string())
+        .filter(|line| !line.is_empty())
         .collect();
 
-    // --- Device admin ---
-    let dp = adb::shell(serial, "dumpsys device_policy").unwrap_or_default();
-    let re_pkg = Regex::new(r"([a-zA-Z][a-zA-Z0-9_]*\.[a-zA-Z0-9_.]+)/[A-Za-z0-9_.$]+").unwrap();
-    let mut admins: Vec<String> = Vec::new();
-    for line in dp.lines() {
-        if line.contains("Admin") || line.contains("admin") || line.contains("ComponentInfo") {
-            for c in re_pkg.captures_iter(line) {
-                admins.push(c[1].to_string());
-            }
-        }
-    }
-    admins.sort();
-    admins.dedup();
+    let admins = parse_admins(&adb::shell(serial, "dumpsys device_policy").unwrap_or_default());
 
-    // --- VPN always-on ---
     let vpn = adb::shell(serial, "settings get secure always_on_vpn_app")
         .unwrap_or_default()
         .trim()
@@ -65,25 +82,24 @@ pub fn audit(serial: &str) -> Result<AuditReport, String> {
 
     let device = adb::get_props(serial)
         .ok()
-        .map(|p| adb::prop(&p, "ro.product.model"))
+        .map(|props| adb::prop(&props, "ro.product.model"))
         .unwrap_or_default();
 
-    // --- Findings ---
     let mut findings: Vec<AuditFinding> = Vec::new();
 
-    let acc_clean = accessibility.is_empty() || accessibility == "null";
-    if acc_clean {
+    // Accessibility services are the most common malware vector.
+    if accessibility.is_empty() || accessibility == "null" {
         findings.push(AuditFinding {
             severity: "info".into(),
-            title: "Accessibility Service".into(),
-            detail: "Tidak ada yang aktif. Ini titik serangan malware paling umum, aman.".into(),
+            title: "Accessibility services".into(),
+            detail: "No accessibility service is enabled.".into(),
         });
     } else {
         findings.push(AuditFinding {
             severity: "danger".into(),
-            title: "Accessibility Service AKTIF".into(),
+            title: "Accessibility service enabled".into(),
             detail: format!(
-                "Ada service yang aktif: {accessibility}. Pastikan lo kenal semuanya; malware sering memakai ini untuk mencuri data."
+                "Enabled: {accessibility}. Verify every entry — malware commonly abuses this to read screen data."
             ),
         });
     }
@@ -91,36 +107,39 @@ pub fn audit(serial: &str) -> Result<AuditReport, String> {
     if admins.is_empty() {
         findings.push(AuditFinding {
             severity: "info".into(),
-            title: "Device Admin".into(),
-            detail: "Tidak ada device admin aktif.".into(),
+            title: "Device administrators".into(),
+            detail: "No device administrator is active.".into(),
         });
     } else {
         findings.push(AuditFinding {
             severity: "warn".into(),
-            title: "Device Admin aktif".into(),
-            detail: format!("Admin terdeteksi: {}. Cek apakah lo kenal.", admins.join(", ")),
+            title: "Device administrators active".into(),
+            detail: format!(
+                "Detected: {}. Confirm you trust each one.",
+                admins.join(", ")
+            ),
         });
     }
 
     if sideloaded.is_empty() {
         findings.push(AuditFinding {
             severity: "info".into(),
-            title: "Aplikasi sideload".into(),
-            detail: "Tidak ada app yang di-install manual (semua dari store).".into(),
+            title: "Sideloaded apps".into(),
+            detail: "No app was installed outside a store.".into(),
         });
     } else {
+        let sample: Vec<String> = sideloaded
+            .iter()
+            .take(12)
+            .map(|a| a.package.clone())
+            .collect();
         findings.push(AuditFinding {
             severity: "warn".into(),
-            title: "Aplikasi sideload terdeteksi".into(),
+            title: "Sideloaded apps detected".into(),
             detail: format!(
-                "{} app tanpa installer resmi (bisa jadi tool sendiri ATAU kandidat malware): {}",
+                "{} app(s) without a store installer (could be your own tools or malware): {}",
                 sideloaded.len(),
-                sideloaded
-                    .iter()
-                    .take(12)
-                    .map(|a| a.package.clone())
-                    .collect::<Vec<_>>()
-                    .join(", ")
+                sample.join(", ")
             ),
         });
     }
@@ -128,25 +147,29 @@ pub fn audit(serial: &str) -> Result<AuditReport, String> {
     if !overlays.is_empty() {
         findings.push(AuditFinding {
             severity: "info".into(),
-            title: "Izin overlay (di atas app lain)".into(),
-            detail: format!("{} app bisa menggambar overlay: {}", overlays.len(), overlays.join(", ")),
+            title: "Overlay permission".into(),
+            detail: format!(
+                "{} app(s) may draw over other apps: {}",
+                overlays.len(),
+                overlays.join(", ")
+            ),
         });
     }
 
     let vpn_clean = vpn.is_empty() || vpn == "null";
     findings.push(AuditFinding {
         severity: "info".into(),
-        title: "VPN always-on".into(),
+        title: "Always-on VPN".into(),
         detail: if vpn_clean {
-            "Tidak ada VPN always-on.".into()
+            "No always-on VPN.".into()
         } else {
-            format!("VPN always-on aktif: {vpn}")
+            format!("Always-on VPN: {vpn}")
         },
     });
 
     Ok(AuditReport {
         device,
-        app_count: count,
+        app_count,
         findings,
         sideloaded,
         accessibility,

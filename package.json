@@ -2,6 +2,13 @@
   "name": "oprekhp",
   "private": true,
   "version": "0.1.0",
+  "description": "Android tune-up and troubleshooting toolkit built with Rust + Tauri v2.",
+  "license": "MIT",
+  "author": "OprekHP contributors",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/your-username/oprekhp.git"
+  },
   "type": "module",
   "scripts": {
     "dev": "vite",
@@ -24,8 +31,5 @@
     "tailwindcss": "^3.4.13",
     "typescript": "^5.6.2",
     "vite": "^5.4.8"
-  },
-  "allowScripts": {
-    "esbuild@0.21.5": true
   }
 }

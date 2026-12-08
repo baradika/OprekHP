@@ -11,21 +11,21 @@ mod perf;
 
 use models::*;
 
-/// Jalankan operasi blocking (adb) di thread terpisah agar UI tidak freeze.
-async fn blocking<T, F>(f: F) -> Result<T, String>
+/// Run a blocking operation on a worker thread so the UI never freezes.
+async fn blocking<T, F>(task: F) -> Result<T, String>
 where
     F: FnOnce() -> Result<T, String> + Send + 'static,
     T: Send + 'static,
 {
-    match tauri::async_runtime::spawn_blocking(f).await {
-        Ok(res) => res,
-        Err(e) => Err(format!("internal error: {e}")),
+    match tauri::async_runtime::spawn_blocking(task).await {
+        Ok(result) => result,
+        Err(err) => Err(format!("internal error: {err}")),
     }
 }
 
 #[tauri::command]
 async fn list_devices() -> Result<Vec<Device>, String> {
-    blocking(|| adb::list_devices()).await
+    blocking(adb::list_devices).await
 }
 
 #[tauri::command]
@@ -49,12 +49,18 @@ async fn debloat_catalog(serial: String) -> Result<Vec<debloat::BloatStatus>, St
 }
 
 #[tauri::command]
-async fn debloat_apply(serial: String, packages: Vec<String>) -> Result<Vec<DebloatResult>, String> {
+async fn debloat_apply(
+    serial: String,
+    packages: Vec<String>,
+) -> Result<Vec<DebloatResult>, String> {
     blocking(move || Ok(debloat::apply(&serial, &packages))).await
 }
 
 #[tauri::command]
-async fn debloat_restore(serial: String, packages: Vec<String>) -> Result<Vec<DebloatResult>, String> {
+async fn debloat_restore(
+    serial: String,
+    packages: Vec<String>,
+) -> Result<Vec<DebloatResult>, String> {
     blocking(move || Ok(debloat::restore(&serial, &packages))).await
 }
 
@@ -71,10 +77,10 @@ async fn set_refresh(serial: String, rate: f64) -> Result<String, String> {
 #[tauri::command]
 async fn restrict_background(
     serial: String,
-    pkg: String,
+    package: String,
     restrict: bool,
 ) -> Result<DebloatResult, String> {
-    blocking(move || perf::set_background(&serial, &pkg, restrict)).await
+    blocking(move || perf::set_background(&serial, &package, restrict)).await
 }
 
 #[tauri::command]
@@ -116,5 +122,5 @@ fn main() {
             adb_shell
         ])
         .run(tauri::generate_context!())
-        .expect("error saat menjalankan OprekHP");
+        .expect("error while running OprekHP");
 }

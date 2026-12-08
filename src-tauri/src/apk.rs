@@ -3,67 +3,84 @@ use std::process::Command;
 
 use crate::models::ApkInfo;
 
-fn find_tool(name: &str) -> Option<String> {
-    // 1) PATH
-    if Command::new(name)
-        .arg("version")
-        .output()
-        .map(|o| o.status.code().is_some())
-        .unwrap_or(false)
-    {
-        return Some(name.to_string());
-    }
-    // 2) Android SDK env
-    for env in ["ANDROID_HOME", "ANDROID_SDK_ROOT"] {
-        if let Ok(root) = std::env::var(env) {
-            if let Some(p) = scan_build_tools(Path::new(&root), name) {
-                return Some(p.to_string_lossy().to_string());
-            }
-        }
-    }
-    // 3) lokasi umum
-    for root in ["/opt/android-sdk", "/usr/lib/android-sdk"] {
-        if let Some(p) = scan_build_tools(Path::new(root), name) {
-            return Some(p.to_string_lossy().to_string());
-        }
-    }
-    if let Ok(home) = std::env::var("HOME") {
-        if let Some(p) = scan_build_tools(&PathBuf::from(home).join("Android/Sdk"), name) {
-            return Some(p.to_string_lossy().to_string());
-        }
-    }
-    None
+/// Locate an executable on `PATH`.
+fn which(name: &str) -> Option<PathBuf> {
+    let path = std::env::var_os("PATH")?;
+    std::env::split_paths(&path)
+        .map(|dir| dir.join(name))
+        .find(|candidate| candidate.is_file())
 }
 
+/// Pick the newest `name` binary under `<root>/build-tools/*/`.
 fn scan_build_tools(root: &Path, name: &str) -> Option<PathBuf> {
-    let bt = root.join("build-tools");
-    let mut candidates: Vec<PathBuf> = Vec::new();
-    if let Ok(rd) = std::fs::read_dir(&bt) {
-        for e in rd.flatten() {
-            let p = e.path().join(name);
-            if p.exists() {
-                candidates.push(p);
-            }
-        }
-    }
+    let mut candidates: Vec<PathBuf> = std::fs::read_dir(root.join("build-tools"))
+        .ok()?
+        .flatten()
+        .map(|entry| entry.path().join(name))
+        .filter(|candidate| candidate.is_file())
+        .collect();
     candidates.sort();
     candidates.pop()
 }
 
-pub fn inspect(path: &str) -> Result<ApkInfo, String> {
-    let p = Path::new(path);
-    if !p.exists() {
-        return Err(format!("File tidak ditemukan: {path}"));
+/// Resolve an Android build-tools binary, preferring `PATH` then the SDK.
+fn find_tool(name: &str) -> Option<PathBuf> {
+    if let Some(found) = which(name) {
+        return Some(found);
     }
-    let size_mb = std::fs::metadata(p).map(|m| m.len() as f64 / 1e6).unwrap_or(0.0);
+
+    let mut roots: Vec<PathBuf> = Vec::new();
+    for key in ["ANDROID_HOME", "ANDROID_SDK_ROOT"] {
+        if let Some(value) = std::env::var_os(key) {
+            roots.push(PathBuf::from(value));
+        }
+    }
+    if let Some(home) = std::env::var_os("HOME") {
+        roots.push(PathBuf::from(&home).join("Android/Sdk"));
+    }
+    roots.push(PathBuf::from("/opt/android-sdk"));
+    roots.push(PathBuf::from("/usr/lib/android-sdk"));
+
+    roots.iter().find_map(|root| scan_build_tools(root, name))
+}
+
+/// Read the signer certificate DN using `apksigner`, when available.
+fn read_signer(path: &str) -> Option<String> {
+    let apksigner = find_tool("apksigner")?;
+    let output = Command::new(apksigner)
+        .args(["verify", "--print-certs", path])
+        .output()
+        .ok()?;
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    stdout
+        .lines()
+        .find(|line| line.contains("certificate DN"))
+        .map(|line| {
+            line.split("certificate DN:")
+                .nth(1)
+                .unwrap_or("")
+                .trim()
+                .to_string()
+        })
+}
+
+/// Inspect an APK file and return its metadata.
+pub fn inspect(path: &str) -> Result<ApkInfo, String> {
+    if !Path::new(path).exists() {
+        return Err(format!("file not found: {path}"));
+    }
+
+    let size_mb = std::fs::metadata(path)
+        .map(|m| m.len() as f64 / 1e6)
+        .unwrap_or(0.0);
 
     let aapt2 = find_tool("aapt2")
-        .ok_or("aapt2 tidak ditemukan. Install Android build-tools atau set ANDROID_HOME.")?;
-    let out = Command::new(&aapt2)
+        .ok_or("aapt2 not found. Install Android build-tools or set ANDROID_HOME.")?;
+    let output = Command::new(&aapt2)
         .args(["dump", "badging", path])
         .output()
-        .map_err(|e| format!("gagal menjalankan aapt2: {e}"))?;
-    let txt = String::from_utf8_lossy(&out.stdout).to_string();
+        .map_err(|e| format!("failed to run aapt2: {e}"))?;
+    let badging = String::from_utf8_lossy(&output.stdout);
 
     let mut package = String::new();
     let mut version = String::new();
@@ -71,41 +88,28 @@ pub fn inspect(path: &str) -> Result<ApkInfo, String> {
     let mut min_sdk = String::new();
     let mut target_sdk = String::new();
 
-    for line in txt.lines() {
+    for line in badging.lines() {
         if let Some(rest) = line.strip_prefix("package: name='") {
             if let Some(end) = rest.find('\'') {
                 package = rest[..end].to_string();
             }
-            if let Some(v) = line.split("versionName='").nth(1) {
-                if let Some(e) = v.find('\'') {
-                    version = v[..e].to_string();
+            if let Some(value) = line.split("versionName='").nth(1) {
+                if let Some(end) = value.find('\'') {
+                    version = value[..end].to_string();
                 }
             }
-        } else if let Some(s) = line.strip_prefix("sdkVersion:'") {
-            min_sdk = s.trim_end_matches('\'').to_string();
-        } else if let Some(s) = line.strip_prefix("targetSdkVersion:'") {
-            target_sdk = s.trim_end_matches('\'').to_string();
-        } else if let Some(s) = line.strip_prefix("application-label:") {
-            label = s.trim().trim_matches('\'').to_string();
+        } else if let Some(value) = line.strip_prefix("sdkVersion:'") {
+            min_sdk = value.trim_end_matches('\'').to_string();
+        } else if let Some(value) = line.strip_prefix("targetSdkVersion:'") {
+            target_sdk = value.trim_end_matches('\'').to_string();
+        } else if let Some(value) = line.strip_prefix("application-label:") {
+            label = value.trim().trim_matches('\'').to_string();
         }
     }
 
     if package.is_empty() {
-        return Err("Gagal membaca APK (bukan APK valid?)".into());
+        return Err("could not read APK metadata (not a valid APK?)".into());
     }
-
-    let signer = find_tool("apksigner").and_then(|asg| {
-        Command::new(asg)
-            .args(["verify", "--print-certs", path])
-            .output()
-            .ok()
-            .and_then(|o| {
-                let t = String::from_utf8_lossy(&o.stdout).to_string();
-                t.lines()
-                    .find(|l| l.contains("certificate DN"))
-                    .map(|l| l.split("certificate DN:").nth(1).unwrap_or("").trim().to_string())
-            })
-    });
 
     Ok(ApkInfo {
         package,
@@ -113,7 +117,7 @@ pub fn inspect(path: &str) -> Result<ApkInfo, String> {
         label,
         min_sdk,
         target_sdk,
-        signer,
+        signer: read_signer(path),
         size_mb,
     })
 }
